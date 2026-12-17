@@ -3,7 +3,7 @@
 # built mod_php. The tests start a private Apache instance on a local port.
 #
 # Usage:
-#   scripts/test.sh <8.1|8.0|7.4> <path/to/libphp.so>
+#   scripts/test.sh <8.1|8.0|7.4|5.6> <path/to/libphp.so>
 #
 # Requirements:
 #   - an Apache httpd binary (apache2 / httpd) and its modules
@@ -19,7 +19,7 @@ set -euo pipefail
 VERSION=${1:-}
 MODULE=${2:-}
 if [ -z "$VERSION" ] || [ -z "$MODULE" ]; then
-  echo "usage: $0 <8.1|8.0|7.4> <path/to/libphp.so>" >&2
+  echo "usage: $0 <8.1|8.0|7.4|5.6> <path/to/libphp.so>" >&2
   exit 2
 fi
 MODULE=$(cd "$(dirname "$MODULE")" && pwd)/$(basename "$MODULE")
@@ -46,12 +46,19 @@ if [ ! -f "$TESTS/run-tests.php" ]; then
   rm -rf "$TESTS.tmp"
 fi
 
-# PHP 7 registers its Apache module as php7_module, PHP 8 as php_module.
-if [ "$VERSION" = 7.4 ]; then
-  sed -i 's/LoadModule php_module /LoadModule php7_module /' "$TESTS/sapi/apache2handler/tests/tester.inc"
-else
-  sed -i 's/LoadModule php7_module /LoadModule php_module /' "$TESTS/sapi/apache2handler/tests/tester.inc"
-fi
+TESTER="$TESTS/sapi/apache2handler/tests/tester.inc"
+# PHP 5 registers its Apache module as php5_module, PHP 7 as php7_module, PHP 8 as php_module.
+case "$VERSION" in
+  5.6) MODULE_NAME=php5_module ;;
+  7.4) MODULE_NAME=php7_module ;;
+  *)   MODULE_NAME=php_module ;;
+esac
+sed -i -E "s/LoadModule php[57]?_module /LoadModule $MODULE_NAME /" "$TESTER"
+
+# virtual-fatal-error.phpt serves a script that uses the PHP 7 "??" operator.
+# Rewrite it with isset() so that the same test also runs on PHP 5.6.
+sed -i "s/(\\\\\$_GET\['include'\] ?? 'fatal')/(isset(\\\\\$_GET['include']) ? \\\\\$_GET['include'] : 'fatal')/" \
+  "$TESTS/sapi/apache2handler/tests/virtual-fatal-error.phpt"
 
 cd "$TESTS"
 TEST_PHP_EXECUTABLE="$PHP_CLI" TEST_APACHE_MODULE="$MODULE" NO_INTERACTION=1 \

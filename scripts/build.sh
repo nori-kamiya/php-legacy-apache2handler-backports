@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build mod_php for PHP 8.1 / 8.0 / 7.4 with the GHSA-6mvj-rw88-vq2q and
+# Build mod_php for PHP 8.1 / 8.0 / 7.4 / 5.6 with the GHSA-6mvj-rw88-vq2q and
 # GHSA-q3c8-9r63-7m6r backport patch applied.
 #
 # Usage:
-#   scripts/build.sh <8.1|8.0|7.4> [extra ./configure options...]
+#   scripts/build.sh <8.1|8.0|7.4|5.6> [extra ./configure options...]
 #
 # Environment:
 #   WORKDIR  where php-src is cloned (default: ./work)
@@ -24,10 +24,16 @@ case "$VERSION" in
   8.1) BASE_COMMIT=1d7dec178a094e6e75b229ce22754045f8c6070a ;;
   8.0) BASE_COMMIT=82f8f31b16a035c1b67cc253e79f7cc288f4cc20 ;;
   7.4) BASE_COMMIT=712e60f9edfd03f0960fc4fc3c2c375f42b90aa2 ;;
-  *) echo "usage: $0 <8.1|8.0|7.4> [configure options...]" >&2; exit 2 ;;
+  5.6) BASE_COMMIT=05fb10165081cb4fb55a9943b44cab62c627db7a ;;
+  *) echo "usage: $0 <8.1|8.0|7.4|5.6> [configure options...]" >&2; exit 2 ;;
 esac
 
-BASE_BRANCH="PHP-${VERSION}-CVE-2026-109618-109619"
+if [ "$VERSION" = 5.6 ]; then
+  # No PHP2Shell backport branch was published for 5.6; use the final PHP-5.6 branch.
+  BASE_BRANCH="PHP-5.6"
+else
+  BASE_BRANCH="PHP-${VERSION}-CVE-2026-109618-109619"
+fi
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
 PATCH="$REPO_DIR/patches/php-${VERSION}-apache2handler-GHSA-6mvj-q3c8-backport.patch"
 WORKDIR=${WORKDIR:-$PWD/work}

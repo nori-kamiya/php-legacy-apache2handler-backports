@@ -1,6 +1,6 @@
 # php-legacy-apache2handler-backports
 
-サポートが終了した PHP 8.1 / 8.0 / 7.4 の Apache モジュール（mod_php、apache2handler SAPI）に、
+サポートが終了した PHP 8.1 / 8.0 / 7.4 / 5.6 の Apache モジュール（mod_php、apache2handler SAPI）に、
 2026年12月17日の PHP セキュリティリリースで直った次の2件の修正を移植した**非公式**のパッチです。
 
 | CVE | GHSA | 内容 | 深刻度 |
@@ -21,12 +21,14 @@
 | 8.1 | [`patches/php-8.1-apache2handler-GHSA-6mvj-q3c8-backport.patch`](patches/php-8.1-apache2handler-GHSA-6mvj-q3c8-backport.patch) | `PHP-8.1-CVE-2026-109618-109619`（`1d7dec178a`） |
 | 8.0 | [`patches/php-8.0-apache2handler-GHSA-6mvj-q3c8-backport.patch`](patches/php-8.0-apache2handler-GHSA-6mvj-q3c8-backport.patch) | `PHP-8.0-CVE-2026-109618-109619`（`82f8f31b16`） |
 | 7.4 | [`patches/php-7.4-apache2handler-GHSA-6mvj-q3c8-backport.patch`](patches/php-7.4-apache2handler-GHSA-6mvj-q3c8-backport.patch) | `PHP-7.4-CVE-2026-109618-109619`（`712e60f9ed`） |
+| 5.6 | [`patches/php-5.6-apache2handler-GHSA-6mvj-q3c8-backport.patch`](patches/php-5.6-apache2handler-GHSA-6mvj-q3c8-backport.patch) | `PHP-5.6`（`05fb101650`、5.6系の最終ブランチ） |
 
-当てる元は、2026年10月に PHP セキュリティチームが PHP2Shell（CVE-2026-109618 / 109619）向けに公開した、
-最小限のバックポートのブランチです。10月の修正を含まないソースに当てると、衝突したり動かなかったりする可能性があります。
+8.1 / 8.0 / 7.4 で当てる元は、2026年10月に PHP セキュリティチームが PHP2Shell（CVE-2026-109618 / 109619）向けに公開した、
+最小限のバックポートのブランチです。5.6 向けにはそのブランチがないため、5.6 系の最終ブランチ `PHP-5.6` を元にしています
+（PHP2Shell の修正は含まれていません）。10月の修正を含まないソースに当てると、衝突したり動かなかったりする可能性があります。
 ディストリビューションやベンダーが独自のパッチを当てたソースでも同様です。
 
-PHP 5.6 は Apache ハンドラーの API が大きく違うため、このリポジトリでは扱っていません。
+PHP 5.5 以前は対象外です。
 
 ### パッチの作り方
 
@@ -42,6 +44,12 @@ PHP-8.2 ブランチの次の3コミットのうち、テスト以外のソー�
 - **8.0**：削除するブロックのコメントの綴りが上流と違う（`Therefor` / `Therefore`）ため、衝突を解消しただけです。コードの違いはありません。
 - **7.4**：上記に加えて、`php_functions.c` の include の前後が上流と違う点を解消しています。
   また PHP 7.4 では `bool` 型が定義されていないので、`php_apache.h` に `#include <stdbool.h>` を追加しています。
+- **5.6**：API の違いが大きく、パッチは当たらないため、7.4 向けの移植を元に手で書き直しました。主な違いは次のとおりです。
+  - `TSRMLS_CC` / `TSRMLS_DC` などの引数（スレッドセーフ版の PHP 5 で必要）に合わせています。
+  - include の実行中に bailout したかどうかの判定は、上流では `EG(vm_stack_top)` を比べています。
+    PHP 5.6 にはこれがないので、呼び出しフレームを積む `EG(argument_stack)` とその `top` を比べています。
+  - `ZEND_TLS` がないので、スレッドセーフ版では `__thread`、それ以外では `static` で定義しています。
+  - 7.4 と同じく、`#include <stdbool.h>` を追加しています。
 
 ## ビルド
 
@@ -70,7 +78,7 @@ scripts/build.sh 7.4 --with-mysqli --with-pdo-mysql --enable-mbstring --with-ope
 ```
 
 `--with-apxs2` はスクリプトが付けるので、オプションに含めなくて構いません。
-ビルドが終わると `work/php-src-<version>/libs/` にモジュールができます（7.4 は `libphp7.so`、8.x は `libphp.so`）。
+ビルドが終わると `work/php-src-<version>/libs/` にモジュールができます（5.6 は `libphp5.so`、7.4 は `libphp7.so`、8.x は `libphp.so`）。
 
 手作業で行う場合の手順は次のとおりです。
 
@@ -105,6 +113,7 @@ PHP 8.2.37 で追加された上流の Apache 実機テスト（`sapi/apache2han
 ```bash
 # 必要なもの：Apache の httpd（apache2 / httpd）と、run-tests.php を動かす PHP 8.x の CLI
 scripts/test.sh 7.4 work/php-src-7.4/libs/libphp7.so
+scripts/test.sh 5.6 work/php-src-5.6/libs/libphp5.so
 ```
 
 ### 検証結果
@@ -116,25 +125,37 @@ Ubuntu 24.04、Apache 2.4.58（prefork）、gcc 13.3 で確認しました。
 | 8.1 | — | 20 / 20 成功 |
 | 8.0 | — | 20 / 20 成功 |
 | 7.4 | 10 / 20 成功（GHSA の再現テストを含む10本が失敗） | 18 / 20 成功 |
+| 5.6 | 8 / 20 成功（GHSA の再現テストを含む12本が失敗） | 17 / 20 成功 |
 
-パッチなしの 7.4 では、今回の脆弱性のテストが失敗し、パッチを当てると成功に変わることを確認しています。
+パッチなしの 7.4 と 5.6 では、今回の脆弱性のテストが失敗し、パッチを当てると成功に変わることを確認しています。
+5.6 のスレッドセーフ版（`--enable-maintainer-zts`）は、パッチを当てた Apache ハンドラーのファイルがエラーも警告もなくコンパイルできることまでを確認しました。
+モジュール全体のビルドは、PHP 5.6 の Zend パーサーが新しい bison（3.8）に対応していないため、パッチとは関係なく失敗します。スレッドセーフ版での動作は未検証です。
+
+`scripts/test.sh` は、5.6 でもテストが動くように、`virtual-fatal-error.phpt` が配信するスクリプトの
+PHP 7 の `??` 演算子を `isset()` に書き換えてから実行します。
 
 ## 既知の問題
 
-### 7.4：`virtual()` 先での `exit()` で、呼び出し元も止まる
+### 7.4 / 5.6：`virtual()` 先での `exit()` で、呼び出し元も止まる
 
-7.4 では `virtual.phpt` が失敗します。パッチなしでは成功するので、**パッチによる挙動の変化**です。
+7.4 と 5.6 では `virtual.phpt` が失敗します。7.4 はパッチなしでは成功するので、**パッチによる挙動の変化**です。
+5.6 はパッチなしでもこのテストが失敗し、ワーカーが異常終了していました。パッチを当てると、異常終了せずに呼び出し元が止まるようになります。
 
 - `virtual()` や SSI で include したスクリプトが `exit()` すると、7.4 では呼び出し元のスクリプトの処理も止まります。
-- 原因：PHP 8 の `exit()` は例外として通常どおりスタックを戻りますが、PHP 7.4 の `exit()` は致命的エラーと同じ bailout で処理を抜けます。
-  上流の修正は「include の実行中に bailout したら、そのリクエストを続けない」ので、7.4 では `exit()` もこれに当たります。
+- 原因：PHP 8 の `exit()` は例外として通常どおりスタックを戻りますが、PHP 7.4 と 5.6 の `exit()` は致命的エラーと同じ bailout で処理を抜けます。
+  上流の修正は「include の実行中に bailout したら、そのリクエストを続けない」ので、7.4 と 5.6 では `exit()` もこれに当たります。
 - 7.4 の `exit()` は、致命的エラーと同じく VM スタックを戻さずに抜けるので、修正前の 7.4 では `exit()` も同じ壊れた状態を作る経路だった可能性があります。
   その意味ではこの変化は安全側ですが、`virtual()` 先で `exit()` しているアプリでは出力が変わります。
 
-### 7.4：`virtual-client-disconnect.phpt` の失敗
+### 7.4 / 5.6：`virtual-client-disconnect.phpt` の失敗
 
 パッチの有無にかかわらず失敗します（パッチによる劣化ではありません）。
-`ignore_user_abort` を有効にしたうえでクライアントが切断したとき、7.4 では `virtual()` が実行されません。
+`ignore_user_abort` を有効にしたうえでクライアントが切断したとき、7.4 と 5.6 では `virtual()` が実行されません。
+
+### 5.6：`fatal-error.phpt` の失敗
+
+パッチの有無にかかわらず失敗します。テストが PHP 7 以降の形式のエラーメッセージ（`Uncaught Exception: test`）を期待しているためで、
+PHP 5 は同じエラーを `Uncaught exception 'Exception' with message 'test'` と記録します。
 
 ## このパッチでは直らないもの
 
