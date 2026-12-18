@@ -60,6 +60,30 @@ sed -i -E "s/LoadModule php[57]?_module /LoadModule $MODULE_NAME /" "$TESTER"
 sed -i "s/(\\\\\$_GET\['include'\] ?? 'fatal')/(isset(\\\\\$_GET['include']) ? \\\\\$_GET['include'] : 'fatal')/" \
   "$TESTS/sapi/apache2handler/tests/virtual-fatal-error.phpt"
 
+# Extra tests of this repository (PHP 5.6 compatible) run together with the upstream ones.
+REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
+cp "$REPO_DIR"/tests/*.phpt "$TESTS/sapi/apache2handler/tests/"
+
+# A module built with AddressSanitizer needs its runtime preloaded into httpd.
+# The upstream harness finds it only when the PHP CLI is built with ASan too,
+# so look it up from the module itself.
+# (No grep -q / awk exit here: with pipefail, closing the pipe early fails the pipeline.)
+if [ -z "${TEST_APACHE_PRELOAD:-}" ] && nm -D --undefined-only "$MODULE" 2>/dev/null | grep ' U __asan_' > /dev/null; then
+  TEST_APACHE_PRELOAD=$(ldd "$MODULE" | awk '/libasan\.so/ && !found {print $3; found = 1}')
+  if [ -z "$TEST_APACHE_PRELOAD" ]; then
+    # libtool usually links the module without the runtime: use the compiler's one.
+    TEST_APACHE_PRELOAD=$(readlink -f "$(${CC:-cc} -print-file-name=libasan.so)")
+  fi
+  if [ ! -f "$TEST_APACHE_PRELOAD" ]; then
+    echo "The module is built with AddressSanitizer, but its runtime was not found. Set TEST_APACHE_PRELOAD." >&2
+    exit 1
+  fi
+  export TEST_APACHE_PRELOAD
+  # Let ASan see the allocations instead of the Zend memory manager.
+  export USE_ZEND_ALLOC=0
+  echo "==> AddressSanitizer build: preloading $TEST_APACHE_PRELOAD"
+fi
+
 cd "$TESTS"
 TEST_PHP_EXECUTABLE="$PHP_CLI" TEST_APACHE_MODULE="$MODULE" NO_INTERACTION=1 \
   "$PHP_CLI" run-tests.php -q -p "$PHP_CLI" sapi/apache2handler/tests

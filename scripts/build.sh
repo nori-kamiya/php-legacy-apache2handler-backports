@@ -9,6 +9,8 @@
 #   WORKDIR  where php-src is cloned (default: ./work)
 #   APXS     path to apxs (default: apxs found in PATH)
 #   JOBS     parallel make jobs (default: number of CPUs)
+#   ASAN     set to 1 to build with AddressSanitizer, for testing only
+#            (scripts/test.sh detects such a module and preloads the runtime)
 #
 # The default configure options only build the Apache module with a minimal
 # set of extensions. Pass the configure options you use in production as the
@@ -40,6 +42,13 @@ WORKDIR=${WORKDIR:-$PWD/work}
 SRC="$WORKDIR/php-src-$VERSION"
 APXS=${APXS:-$(command -v apxs || command -v apxs2 || true)}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
+
+if [ "${ASAN:-0}" = 1 ]; then
+  export CFLAGS="${CFLAGS:-} -fsanitize=address -fno-omit-frame-pointer -g -O1"
+  export LDFLAGS="${LDFLAGS:-} -fsanitize=address"
+  # configure runs test programs; leak reports would make its checks fail.
+  export ASAN_OPTIONS=detect_leaks=0
+fi
 
 if [ -z "$APXS" ]; then
   echo "apxs not found. Install the Apache development package (apache2-dev / httpd-devel) or set APXS." >&2
